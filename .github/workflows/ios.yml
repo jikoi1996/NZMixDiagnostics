@@ -1,0 +1,41 @@
+name: iOS validation
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: macos-15
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Record toolchain
+        run: |
+          xcodebuild -version
+          swift --version
+      - name: Core unit tests
+        run: swift test
+      - name: Compile app for simulator without signing
+        run: >-
+          xcodebuild -project NZMixDiagnostics.xcodeproj
+          -scheme NZMixDiagnostics -configuration Debug
+          -sdk iphonesimulator -destination 'generic/platform=iOS Simulator'
+          CODE_SIGNING_ALLOWED=NO build
+      - name: Build unsigned iPhone app
+        run: >-
+          xcodebuild -project NZMixDiagnostics.xcodeproj
+          -scheme NZMixDiagnostics -configuration Release
+          -sdk iphoneos -destination 'generic/platform=iOS'
+          -derivedDataPath DerivedData
+          CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build
+      - name: Package unsigned IPA for local Windows signing
+        run: |
+          mkdir -p staging/Payload
+          ditto DerivedData/Build/Products/Release-iphoneos/NZMixDiagnostics.app staging/Payload/NZMixDiagnostics.app
+          cd staging
+          zip -qry ../NZMixDiagnostics-unsigned.ipa Payload
+      - name: Upload unsigned IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: NZMixDiagnostics-unsigned-needs-local-signing
+          path: NZMixDiagnostics-unsigned.ipa
+          retention-days: 7
